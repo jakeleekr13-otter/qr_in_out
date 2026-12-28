@@ -7,6 +7,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from dotenv import dotenv_values
+
 
 def _ensure_secret_key(env_path: Path) -> None:
     """Ensure QR_SECRET_KEY is available, generating a local .env if missing."""
@@ -75,6 +77,10 @@ def main(argv=None) -> int:
     app_path = _resolve_app_path()
 
     env = os.environ.copy()
+    # An installed app.py lives in site-packages and cannot find ./.env by itself.
+    for key, value in dotenv_values(Path.cwd() / ".env").items():
+        if value is not None:
+            env.setdefault(key, value)
     env["STREAMLIT_SERVER_PORT"] = str(args.port)
     env["STREAMLIT_SERVER_ADDRESS"] = str(args.host)
     if args.base_url:
