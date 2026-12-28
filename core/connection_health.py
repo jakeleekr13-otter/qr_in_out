@@ -8,9 +8,10 @@ Provides real-time connection status badges for Host and Guest pages.
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Optional, Tuple
+
+import pytz
 import requests
 import streamlit as st
-import pytz
 
 
 @dataclass

@@ -1,5 +1,6 @@
 import bcrypt
 
+
 class AuthManager:
     @staticmethod
     def hash_password(password: str) -> str:

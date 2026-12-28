@@ -64,8 +64,9 @@ temp/
 # Screenshot backup data (capture script)
 data_backup_screenshots/
 
-# pytest
+# pytest & ruff
 .pytest_cache/
+.ruff_cache/
 .coverage
 htmlcov/
 
@@ -73,10 +74,6 @@ htmlcov/
 .mypy_cache/
 .dmypy.json
 dmypy.json
-
-# Test files
-test_*.py
-*_test.py
 
 # Internal Security Documents
 docs/SECURITY.md

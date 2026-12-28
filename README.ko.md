@@ -1,5 +1,6 @@
 # QR In/Out - QR 코드 기반 체크포인트 출입 관리 시스템
 
+[![CI](https://github.com/jakeleekr13-otter/qr_in_out/actions/workflows/ci.yml/badge.svg)](https://github.com/jakeleekr13-otter/qr_in_out/actions/workflows/ci.yml)
 [![Stars](https://img.shields.io/github/stars/jakeleekr13-otter/qr_in_out?style=social)](https://github.com/jakeleekr13-otter/qr_in_out/stargazers)
 [![Sponsors](https://img.shields.io/github/sponsors/jakeleekr13-otter)](https://github.com/sponsors/jakeleekr13-otter)
 [![Python](https://img.shields.io/badge/Python-3.9%2B-blue)](https://www.python.org/)
@@ -109,8 +110,8 @@
 ## 기술 스택
 
 - **프레임워크**: Streamlit (Python 웹 프레임워크)
-- **QR 생성**: qrcode, Pillow
-- **QR 스캔**: pyzbar (zbar 시스템 라이브러리 필요)
+- **QR 생성**: qrcode, Pillow (스마트폰 기본 카메라용 서명된 URL QR + Raw JSON 모드 지원)
+- **QR 스캔**: 스마트폰 기본 카메라(서명된 URL) + OpenCV(`opencv-python-headless`) 폴백 — OS 레벨 `zbar` 설치 불필요
 - **시간 동기화**: World Time API, TimeAPI.io
 - **인증**: bcrypt 비밀번호 해싱 (솔트 포함)
 - **데이터 저장**: 스레드 안전 잠금 기능이 있는 JSON 파일
@@ -125,48 +126,26 @@
 
 ```bash
 pip install qr-in-out
+qr-in-out
 ```
+
+`qr-in-out` 명령은 `.env`에 `QR_SECRET_KEY`가 없으면 자동으로 안전한 키를 생성하고, 같은 Wi-Fi의 스마트폰이 기본 카메라로 바로 스캔할 수 있도록 `0.0.0.0:8501`에 바인딩하여 실행합니다.
+
+> 선택 옵션: `qr-in-out --port 8501 --host 0.0.0.0 --base-url http://192.168.0.10:8501`
 
 ### 방법 B: 소스에서 설치
 
 ```bash
 git clone https://github.com/jakeleekr13-otter/qr_in_out.git
 cd qr_in_out
-pip install -r requirements.txt
+pip install -e ".[dev]"
+qr-in-out
+# 또는 Streamlit으로 직접 실행:
+# cp .env.example .env  # QR_SECRET_KEY 설정 (최소 32자)
+# streamlit run app.py
 ```
 
-### 시스템 의존성 (QR 스캔)
-
-`pyzbar` 라이브러리는 `zbar` 공유 라이브러리가 필요합니다:
-
-**macOS (Homebrew):**
-```bash
-brew install zbar
-```
-
-**Ubuntu / Debian:**
-```bash
-sudo apt-get install libzbar0
-```
-
-**Windows:**
-일반적으로 `pip install pyzbar`가 필요한 DLL을 포함합니다. 문제가 발생하면 [Visual C++ 재배포 가능 패키지](https://support.microsoft.com/ko-kr/help/2977003/the-latest-supported-visual-c-downloads)를 설치하세요.
-
-### 환경 설정
-
-```bash
-cp .env.example .env
-# .env를 편집하여 QR_SECRET_KEY 설정 (최소 32자)
-# 키 생성: python -c "import secrets; print(secrets.token_hex(32))"
-```
-
-### 실행
-
-```bash
-streamlit run app.py
-```
-
-애플리케이션이 `http://localhost:8501`에서 열립니다.
+애플리케이션이 `http://localhost:8501` (및 모바일 접속용 LAN IP)에서 열립니다.
 
 ---
 
@@ -587,18 +566,13 @@ STREAMLIT_SERVER_PORT=8501
 
 ### 일반적인 문제
 
-**1. "pyzbar library is not available" 오류**
+**1. 로컬 HTTP에서 모바일 브라우저가 앱 내부 카메라를 차단함**
 
-**원인**: `zbar` 시스템 라이브러리 미설치
+**원인**: 최신 모바일 브라우저는 `localhost`를 제외한 비-HTTPS 주소에서 카메라 권한(`getUserMedia`)을 차단합니다.
 
-**해결 방법**: 시스템 의존성 설치:
-```bash
-# macOS
-brew install zbar
-
-# Ubuntu/Debian
-sudo apt-get install libzbar0
-```
+**해결 방법**:
+- Host 화면의 **QR Format**을 기본값인 **Signed URL (Native Phone Camera)**로 두고, 스마트폰 **기본 카메라 앱**으로 QR을 스캔하세요 (HTTPS나 브라우저 카메라 권한 없이 동작).
+- 앱 내부 카메라를 꼭 써야 한다면 Caddy, Nginx, Cloudflare Tunnel 등으로 HTTPS를 적용하세요.
 
 ---
 
@@ -721,6 +695,16 @@ streamlit run app.py
 
 ---
 
+## 설계 범위 및 한계
+
+이 프로젝트는 **경량 자체 호스팅 프로토타입 및 오픈소스 레퍼런스**를 목표로 설계되었습니다:
+
+- **저장소**: 공유 락과 원자적 쓰기(atomic write)가 적용된 로컬 JSON 파일을 사용합니다. 소규모 팀·워크숍·프로토타입에는 충분하며, 대규모 동시 접속 운영 환경에서는 `core/storage.py`를 SQLite 또는 PostgreSQL로 교체하는 것을 권장합니다.
+- **모바일 스캔**: 로컬 HTTP 환경에서도 바로 동작하도록 기본값인 **서명된 URL QR**을 사용해 스마트폰 기본 카메라로 스캔하세요. 앱 내부 카메라(`st.camera_input`)는 `localhost` 외 주소에서 HTTPS가 필요합니다.
+- **단일 서버 구조**: 신뢰된 LAN 또는 리버스 프록시 뒤의 단일 호스트 실행을 전제로 합니다.
+
+---
+
 ## 라이선스
 
 이 프로젝트는 MIT 라이선스에 따라 라이선스가 부여됩니다 - 자세한 내용은 [LICENSE](LICENSE) 파일을 참조하세요.
@@ -731,7 +715,7 @@ streamlit run app.py
 
 - [Streamlit](https://streamlit.io/)으로 구축
 - QR 코드 생성: [qrcode](https://pypi.org/project/qrcode/)
-- QR 코드 스캔: [pyzbar](https://pypi.org/project/pyzbar/)
+- QR 코드 스캔: 스마트폰 기본 카메라(서명된 URL) 및 [OpenCV](https://pypi.org/project/opencv-python-headless/)
 - 시간 동기화: [World Time API](http://worldtimeapi.org/) 및 [TimeAPI.io](https://timeapi.io/)
 - 타임존 처리: [pytz](https://pypi.org/project/pytz/)
 

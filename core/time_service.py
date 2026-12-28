@@ -1,8 +1,10 @@
+from datetime import datetime
+from typing import Tuple
+
+import pytz
 import requests
 import streamlit as st
-from datetime import datetime
-import pytz
-from typing import Tuple, Optional
+
 
 class TimeService:
     @staticmethod
@@ -57,7 +59,9 @@ class TimeService:
         status_text = "Synchronized to World Time API" if is_synced else "Not Synchronized (Using Server Time)"
         
         st.markdown(f"""
-            <div style="padding: 10px; border-radius: 5px; background-color: rgba(0,0,0,0.05); border-left: 5px solid {status_color};">
+            <div style="padding: 10px; border-radius: 5px;
+                        background-color: rgba(0,0,0,0.05);
+                        border-left: 5px solid {status_color};">
                 <span style="font-weight: bold; color: {status_color};">Time Status: {status_text}</span><br>
                 <span>Current Time: {TimeService.format_time_for_display(current_time)}</span>
             </div>

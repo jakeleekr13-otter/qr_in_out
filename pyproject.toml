@@ -30,7 +30,8 @@ dependencies = [
     "streamlit>=1.30.0",
     "qrcode[pil]>=7.4.0",
     "Pillow>=10.0.0",
-    "pyzbar>=0.1.9",
+    "opencv-python-headless>=4.8.0",
+    "numpy>=1.24.0",
     "bcrypt>=4.1.0",
     "python-dotenv>=1.0.0",
     "pytz>=2024.1",
@@ -42,7 +43,11 @@ dependencies = [
 dev = [
     "playwright>=1.40.0",
     "pytest>=7.0.0",
+    "ruff>=0.4.0",
 ]
+
+[project.scripts]
+qr-in-out = "qr_in_out.cli:main"
 
 [project.urls]
 "Homepage" = "https://github.com/jakeleekr13-otter/qr_in_out"
@@ -50,9 +55,23 @@ dev = [
 "Documentation" = "https://github.com/jakeleekr13-otter/qr_in_out#readme"
 "Changelog" = "https://github.com/jakeleekr13-otter/qr_in_out/releases"
 
+[tool.setuptools]
+py-modules = ["app"]
+
 [tool.setuptools.packages.find]
 where = ["."]
 exclude = ["tests*", "docs*", "assets*", "scripts*", "data*"]
 
 [tool.setuptools.package-data]
 "*" = [".env.example"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+line-length = 120
+target-version = "py39"
+
+[tool.ruff.lint]
+select = ["E", "F", "I"]

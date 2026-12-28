@@ -1,37 +1,93 @@
-import qrcode
-import json
-import hmac
-import hashlib
-import os
-from datetime import datetime, timedelta
-from typing import Optional, Dict, Tuple, Any
-from PIL import Image
-import io
 import base64
+import hashlib
+import hmac
+import json
+import os
+import socket
+from datetime import datetime
+from typing import Any, Dict, Optional, Tuple
+from urllib.parse import parse_qs, urlparse
+
+import qrcode
+from dotenv import load_dotenv
+from PIL import Image
+
 
 class QRManager:
     @staticmethod
     def _get_secret_key() -> str:
         """
         Get SECRET_KEY from environment variable.
+        Loads .env lazily if needed so direct navigation to multipage routes works.
         Raises ValueError if not set or too short.
         """
         secret_key = os.getenv("QR_SECRET_KEY")
+        if not secret_key:
+            load_dotenv()
+            secret_key = os.getenv("QR_SECRET_KEY")
 
         if not secret_key:
             raise ValueError(
                 "QR_SECRET_KEY environment variable not set! "
                 "Please set it in .env file or environment. "
-                "Generate a secure key with: python -c \"import secrets; print(secrets.token_hex(32))\""
+                'Generate a secure key with: python -c "import secrets; print(secrets.token_hex(32))"'
             )
 
         if len(secret_key) < 32:
             raise ValueError(
                 f"QR_SECRET_KEY must be at least 32 characters (current: {len(secret_key)}). "
-                "Generate a secure key with: python -c \"import secrets; print(secrets.token_hex(32))\""
+                'Generate a secure key with: python -c "import secrets; print(secrets.token_hex(32))"'
             )
 
         return secret_key
+
+    @staticmethod
+    def get_default_base_url() -> str:
+        """
+        Determine the default base URL for signed QR check-in links.
+        Uses APP_BASE_URL if configured; otherwise detects the local LAN IP
+        so smartphones on the same Wi-Fi can scan with their native camera app.
+        """
+        configured = os.getenv("APP_BASE_URL")
+        if not configured:
+            load_dotenv()
+            configured = os.getenv("APP_BASE_URL")
+        if configured:
+            return configured.rstrip("/")
+
+        port = os.getenv("STREAMLIT_SERVER_PORT", "8501")
+        ip = "localhost"
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+                sock.connect(("8.8.8.8", 80))
+                detected = sock.getsockname()[0]
+                if detected:
+                    ip = detected
+        except OSError:
+            pass
+        return f"http://{ip}:{port}"
+
+    @staticmethod
+    def encode_qr_url(qr_json: str, base_url: str) -> str:
+        """
+        Wrap a signed QR JSON payload into a check-in URL so smartphones can
+        scan it directly with their native camera app (no HTTPS camera prompt needed).
+        """
+        token = base64.urlsafe_b64encode(qr_json.encode("utf-8")).decode("ascii").rstrip("=")
+        return f"{base_url.rstrip('/')}/Guest?qr={token}"
+
+    @staticmethod
+    def decode_qr_token(token: str) -> Optional[Dict[str, Any]]:
+        """Decode a base64url-encoded QR JSON payload token."""
+        if not token:
+            return None
+        try:
+            padded = token + "=" * (-len(token) % 4)
+            raw = base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8")
+            parsed = json.loads(raw)
+            return parsed if isinstance(parsed, dict) else None
+        except Exception:
+            return None
 
     @staticmethod
     def generate_static_qr_content(checkpoint_id: str, sequence: int = 0) -> str:
@@ -116,11 +172,69 @@ class QRManager:
         return qr.make_image(fill_color=fill_color, back_color=back_color)
 
     @staticmethod
-    def parse_qr_content(qr_string: str) -> Optional[Dict]:
-        try:
-            return json.loads(qr_string)
-        except Exception:
+    def parse_qr_content(qr_string: str) -> Optional[Dict[str, Any]]:
+        """
+        Parse QR payload from:
+        1. Raw JSON string (legacy / in-app mode)
+        2. Signed check-in URL containing `?qr=<base64url>`
+        3. Raw base64url token (e.g. from Streamlit query params)
+        """
+        if not qr_string or not isinstance(qr_string, str):
             return None
+        text = qr_string.strip()
+
+        # 1. Raw JSON
+        if text.startswith("{"):
+            try:
+                parsed = json.loads(text)
+                return parsed if isinstance(parsed, dict) else None
+            except Exception:
+                return None
+
+        # 2. Signed URL (?qr=...)
+        if text.startswith(("http://", "https://")):
+            try:
+                parsed_url = urlparse(text)
+                qs = parse_qs(parsed_url.query)
+                tokens = qs.get("qr")
+                if tokens:
+                    return QRManager.decode_qr_token(tokens[0])
+            except Exception:
+                return None
+            return None
+
+        # 3. Direct base64url token
+        return QRManager.decode_qr_token(text)
+
+    @staticmethod
+    def decode_qr_image(image: Image.Image) -> Optional[str]:
+        """
+        Decode a QR code from a PIL Image using OpenCV (no OS-level zbar dependency).
+        Tries standard BGR, grayscale, and inverted grayscale (for inverted QR display mode).
+        """
+        import cv2
+        import numpy as np
+
+        rgb = image.convert("RGB")
+        arr = np.array(rgb)
+        bgr = cv2.cvtColor(arr, cv2.COLOR_RGB2BGR)
+
+        detector = cv2.QRCodeDetector()
+        data, _, _ = detector.detectAndDecode(bgr)
+        if data:
+            return data
+
+        gray = cv2.cvtColor(bgr, cv2.COLOR_BGR2GRAY)
+        data, _, _ = detector.detectAndDecode(gray)
+        if data:
+            return data
+
+        inverted = cv2.bitwise_not(gray)
+        data, _, _ = detector.detectAndDecode(inverted)
+        if data:
+            return data
+
+        return None
 
     @staticmethod
     def verify_signature(qr_content: Dict) -> bool:

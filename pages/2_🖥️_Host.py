@@ -113,6 +113,10 @@ if "qr_display_mode" not in st.session_state:
     st.session_state.qr_display_mode = "default"
 if "qr_size" not in st.session_state:
     st.session_state.qr_size = "large"
+if "qr_payload_format" not in st.session_state:
+    st.session_state.qr_payload_format = "url"
+if "qr_base_url" not in st.session_state:
+    st.session_state.qr_base_url = QRManager.get_default_base_url()
 
 # --- UI: Unauthenticated State ---
 if not st.session_state.host_authenticated:
@@ -234,6 +238,36 @@ else:
         current_size = QRManager.QR_SIZES[st.session_state.qr_size]
         st.caption(f"Current: {current_mode['name']} / {current_size['label']}")
 
+        st.divider()
+        fmt_col1, fmt_col2 = st.columns(2)
+        with fmt_col1:
+            format_options = ["url", "json"]
+            format_labels = {
+                "url": "Signed URL (Native Phone Camera - Recommended)",
+                "json": "Raw JSON (In-App Scanner Only)",
+            }
+            new_fmt = st.selectbox(
+                "QR Format",
+                options=format_options,
+                format_func=lambda x: format_labels[x],
+                index=format_options.index(st.session_state.qr_payload_format),
+                key="qr_format_selector",
+            )
+            if new_fmt != st.session_state.qr_payload_format:
+                st.session_state.qr_payload_format = new_fmt
+                st.rerun()
+
+        with fmt_col2:
+            if st.session_state.qr_payload_format == "url":
+                new_base_url = st.text_input(
+                    "Check-In Base URL",
+                    value=st.session_state.qr_base_url,
+                    help="URL reachable by guests' phones (e.g. http://192.168.0.10:8501 or https://your-domain)",
+                )
+                if new_base_url.strip() and new_base_url.strip() != st.session_state.qr_base_url:
+                    st.session_state.qr_base_url = new_base_url.strip().rstrip("/")
+                    st.rerun()
+
     # 4. Display Content
     if not is_allowed:
         st.warning(f"Regular Hours: {checkpoint['allowed_hours']['start_time']} - {checkpoint['allowed_hours']['end_time']}")
@@ -251,9 +285,14 @@ else:
         
         if qr_mode == "static":
             # Static QR
-            qr_content = QRManager.generate_static_qr_content(
+            qr_json = QRManager.generate_static_qr_content(
                 checkpoint["id"],
                 sequence=checkpoint.get("current_qr_sequence", 0)
+            )
+            qr_content = (
+                QRManager.encode_qr_url(qr_json, st.session_state.qr_base_url)
+                if st.session_state.qr_payload_format == "url"
+                else qr_json
             )
 
             # Get display options
@@ -278,6 +317,8 @@ else:
                 st.markdown('<div class="qr-container">', unsafe_allow_html=True)
                 st.image(img_bytes, width=400)
                 st.markdown('</div>', unsafe_allow_html=True)
+                if st.session_state.qr_payload_format == "url":
+                    st.success("📱 Scan with your phone's default camera app to check in directly.")
                 st.info("ℹ️ Static Mode: Valid as long as hours allow.")
             
             # Download
@@ -317,12 +358,17 @@ else:
                 st.rerun()
             
             # Generate QR Content (using stable session state times to prevent flicker)
-            qr_raw_content = QRManager.generate_dynamic_qr_content(
+            qr_json_content = QRManager.generate_dynamic_qr_content(
                 checkpoint_id=checkpoint["id"],
                 current_sequence=checkpoint["current_qr_sequence"],
                 issued_at=st.session_state.last_refresh_time,
                 expires_at=st.session_state.next_refresh_time,
                 refresh_interval=refresh_interval
+            )
+            qr_raw_content = (
+                QRManager.encode_qr_url(qr_json_content, st.session_state.qr_base_url)
+                if st.session_state.qr_payload_format == "url"
+                else qr_json_content
             )
             seq = checkpoint["current_qr_sequence"]
 
@@ -356,6 +402,8 @@ else:
                 progress = max(0.0, min(1.0, time_until_refresh / refresh_interval))
                 st.progress(progress)
                 
+                if st.session_state.qr_payload_format == "url":
+                    st.success("📱 Scan with your phone's default camera app to check in directly.")
                 st.info("ℹ️ Dynamic Mode: Auto-refreshes for security.")
 
             # WiFi Information

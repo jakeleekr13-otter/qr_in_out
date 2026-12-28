@@ -1,5 +1,6 @@
 # QR In/Out - QR Code-Based Checkpoint Access Management System
 
+[![CI](https://github.com/jakeleekr13-otter/qr_in_out/actions/workflows/ci.yml/badge.svg)](https://github.com/jakeleekr13-otter/qr_in_out/actions/workflows/ci.yml)
 [![Stars](https://img.shields.io/github/stars/jakeleekr13-otter/qr_in_out?style=social)](https://github.com/jakeleekr13-otter/qr_in_out/stargazers)
 [![Sponsors](https://img.shields.io/github/sponsors/jakeleekr13-otter)](https://github.com/sponsors/jakeleekr13-otter)
 [![Python](https://img.shields.io/badge/Python-3.9%2B-blue)](https://www.python.org/)
@@ -109,8 +110,8 @@
 ## Technology Stack
 
 - **Framework**: Streamlit (Python web framework)
-- **QR Generation**: qrcode, Pillow
-- **QR Scanning**: pyzbar (requires zbar system library)
+- **QR Generation**: qrcode, Pillow (Signed URL QR for native phone camera scanning, plus Raw JSON mode)
+- **QR Scanning**: Native smartphone camera (via Signed URL) + OpenCV (`opencv-python-headless`) fallback — no OS-level `zbar` library required
 - **Time Synchronization**: World Time API, TimeAPI.io
 - **Authentication**: bcrypt password hashing with salt
 - **Data Storage**: JSON files with thread-safe locks
@@ -125,48 +126,26 @@
 
 ```bash
 pip install qr-in-out
+qr-in-out
 ```
+
+`qr-in-out` automatically generates a secure `QR_SECRET_KEY` in `.env` if missing and binds to `0.0.0.0:8501` so smartphones on the same Wi-Fi can scan Signed URL QR codes directly with their default camera app.
+
+> Optional flags: `qr-in-out --port 8501 --host 0.0.0.0 --base-url http://192.168.0.10:8501`
 
 ### Option B: Install from source
 
 ```bash
 git clone https://github.com/jakeleekr13-otter/qr_in_out.git
 cd qr_in_out
-pip install -r requirements.txt
+pip install -e ".[dev]"
+qr-in-out
+# Or run directly with Streamlit:
+# cp .env.example .env  # set QR_SECRET_KEY (min 32 chars)
+# streamlit run app.py
 ```
 
-### System Dependencies (QR Scanning)
-
-The `pyzbar` library requires the `zbar` shared library:
-
-**macOS (Homebrew):**
-```bash
-brew install zbar
-```
-
-**Ubuntu / Debian:**
-```bash
-sudo apt-get install libzbar0
-```
-
-**Windows:**
-Usually `pip install pyzbar` includes necessary DLLs. If issues occur, install [Visual C++ Redistributable Packages](https://support.microsoft.com/en-us/help/2977003/the-latest-supported-visual-c-downloads).
-
-### Environment Setup
-
-```bash
-cp .env.example .env
-# Edit .env and set QR_SECRET_KEY (min 32 characters)
-# Generate a key: python -c "import secrets; print(secrets.token_hex(32))"
-```
-
-### Run
-
-```bash
-streamlit run app.py
-```
-
-The application will open at `http://localhost:8501`
+The application will open at `http://localhost:8501` (and your LAN IP for mobile guests).
 
 ---
 
@@ -614,18 +593,13 @@ AuthManager.verify_password(password: str, password_hash: str) -> bool
 
 ### Common Issues
 
-**1. "pyzbar library is not available" Error**
+**1. Mobile Browser Blocks In-App Camera Over Local HTTP**
 
-**Cause**: `zbar` system library not installed
+**Cause**: Modern mobile browsers block `getUserMedia` camera access on non-HTTPS URLs (except `localhost`).
 
-**Solution**: Install system dependency:
-```bash
-# macOS
-brew install zbar
-
-# Ubuntu/Debian
-sudo apt-get install libzbar0
-```
+**Solution**:
+- Keep Host's **QR Format** on the default **Signed URL (Native Phone Camera)** mode and scan with your smartphone's default camera app — no in-app camera permission or HTTPS is needed.
+- Alternatively, expose the server over HTTPS (e.g., behind Caddy, Nginx, or Cloudflare Tunnel) if you prefer using the in-app camera input.
 
 ---
 
@@ -748,6 +722,16 @@ streamlit run app.py
 
 ---
 
+## Scope & Limitations
+
+This project is designed as a **lightweight, self-hosted local prototype / reference implementation**:
+
+- **Storage**: Uses local JSON files with process-shared locks and atomic writes. Suitable for small teams, workshops, and prototypes; for high-concurrency production deployments, migrate `core/storage.py` to SQLite or PostgreSQL.
+- **Mobile Scanning**: Use the default **Signed URL QR** format so guests can scan with their phone's native camera app over local HTTP. Browser in-app camera capture (`st.camera_input`) requires HTTPS on non-localhost addresses.
+- **Single-Server Architecture**: Designed to run on a single host machine on a trusted LAN or behind a reverse proxy.
+
+---
+
 ## License
 
 This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
@@ -758,7 +742,7 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 
 - Built with [Streamlit](https://streamlit.io/)
 - QR code generation powered by [qrcode](https://pypi.org/project/qrcode/)
-- QR code scanning powered by [pyzbar](https://pypi.org/project/pyzbar/)
+- QR code scanning powered by native phone camera (Signed URL) and [OpenCV](https://pypi.org/project/opencv-python-headless/)
 - Time synchronization via [World Time API](http://worldtimeapi.org/) and [TimeAPI.io](https://timeapi.io/)
 - Timezone handling by [pytz](https://pypi.org/project/pytz/)
 
