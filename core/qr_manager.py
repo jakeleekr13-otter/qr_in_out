@@ -132,7 +132,10 @@ class QRManager:
         # Create a canonical string representation excluding the signature itself
         qr_mode = content.get("qr_mode", "unknown")
         if qr_mode == "dynamic":
-            data_to_sign = f"{content['checkpoint_id']}|{content['sequence']}|{content['issued_at']}"
+            data_to_sign = (
+                f"{content['checkpoint_id']}|{content['sequence']}|"
+                f"{content['issued_at']}|{content['expires_at']}"
+            )
         else:
             # For static or unknown, use 'static' flag instead of timestamp
             data_to_sign = f"{content['checkpoint_id']}|{content['sequence']}|static"
@@ -241,7 +244,11 @@ class QRManager:
         if "signature" not in qr_content:
             return False
         
-        expected_sig = QRManager._generate_signature(qr_content)
+        try:
+            expected_sig = QRManager._generate_signature(qr_content)
+        except KeyError:
+            # A signed field is missing from the payload
+            return False
         return hmac.compare_digest(qr_content["signature"], expected_sig)
 
     @staticmethod

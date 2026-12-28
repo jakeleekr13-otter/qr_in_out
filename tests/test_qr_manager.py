@@ -1,3 +1,5 @@
+import hashlib
+import hmac
 from datetime import datetime, timedelta
 
 import pytest
@@ -53,6 +55,34 @@ def test_dynamic_qr_validation_and_expiration():
     )
     assert valid_after_exp is False
     assert "expired" in reason.lower()
+
+
+def test_dynamic_qr_rejects_changed_or_missing_expiry():
+    now = datetime(2026, 5, 1, 10, 0, 0, tzinfo=pytz.UTC)
+    qr_json = QRManager.generate_dynamic_qr_content(
+        checkpoint_id="cp-dyn",
+        current_sequence=5,
+        issued_at=now,
+        expires_at=now + timedelta(minutes=30),
+    )
+    parsed = QRManager.parse_qr_content(qr_json)
+    later = now + timedelta(days=1)
+
+    extended = dict(parsed, expires_at=(now + timedelta(days=365)).isoformat())
+    assert QRManager.verify_signature(extended) is False
+    valid, reason = QRManager.validate_dynamic_qr(extended, {"id": "cp-dyn"}, later, True)
+    assert valid is False
+    assert "signature" in reason.lower()
+
+    missing = {k: v for k, v in parsed.items() if k != "expires_at"}
+    assert QRManager.verify_signature(missing) is False
+
+
+def test_static_qr_signed_data_is_unchanged():
+    # Printed static codes must keep verifying, so their signed data must not change.
+    expected = hmac.new(TEST_SECRET.encode(), b"cp-print|4|static", hashlib.sha256).hexdigest()
+    parsed = QRManager.parse_qr_content(QRManager.generate_static_qr_content("cp-print", sequence=4))
+    assert parsed["signature"] == expected
 
 
 def test_signed_url_roundtrip_and_token_parsing():
